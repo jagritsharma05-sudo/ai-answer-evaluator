@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Answer Evaluator</title>
+  <meta name="description" content="Compare two AI answers against a rubric for accuracy, completeness, instruction following and safety. Flags claims to verify and exports results to CSV or JSON.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d9488'/%3E%3Ctext x='16' y='22' font-family='Arial' font-weight='700' font-size='15' text-anchor='middle' fill='white'%3EAB%3C/text%3E%3C/svg%3E">
+  <script>try{const t=localStorage.getItem('theme-preference');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="./"><span class="brand-mark">AB</span><span class="brand-name">AI Answer Evaluator</span></a>
+      <div class="header-actions">
+        <label class="toggle" title="Use built-in examples and a rule-based evaluator, no API key needed">
+          <input type="checkbox" id="demo-toggle"> <span>Demo mode</span>
+        </label>
+        <button class="btn btn-sm" id="settings-btn" type="button">Settings</button>
+        <button class="btn icon-btn" id="theme-btn" type="button" aria-label="Toggle theme"></button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <h1>Which AI answer is actually better?</h1>
+      <p>Paste a prompt and two answers. Each answer is scored against a clear rubric for accuracy, completeness, instruction following and safety, claims that need fact-checking are highlighted, and you get a verdict with the reasoning behind it. Export everything to CSV or JSON.</p>
+    </section>
+
+    <div id="key-notice" class="notice" hidden>
+      No Gemini key saved. <button class="linklike" id="notice-settings" type="button">Add your key</button> or switch on <strong>Demo mode</strong> to try it without one.
+    </div>
+
+    <section class="card" aria-labelledby="input-title">
+      <div class="card-header">
+        <h2 id="input-title">Comparison</h2>
+        <span class="spacer"></span>
+        <button class="btn btn-sm btn-ghost" id="swap-btn" type="button" title="Swap A and B to check for position bias">⇄ Swap A/B</button>
+        <button class="btn btn-sm btn-ghost" id="clear-btn" type="button">Clear</button>
+      </div>
+      <div id="examples" class="examples" hidden>
+        <span class="small muted">Try an example:</span>
+        <div class="row" id="example-chips"></div>
+      </div>
+      <form id="eval-form" novalidate>
+        <div class="field">
+          <label for="prompt">Prompt</label>
+          <textarea id="prompt" rows="3" placeholder="The instruction both models were given."></textarea>
+        </div>
+        <div class="grid-2 answers-input">
+          <div class="field">
+            <label for="answerA"><span class="pill pill-a">A</span> Answer A</label>
+            <textarea id="answerA" rows="9" placeholder="First model's answer"></textarea>
+            <div class="hint" id="countA">0 words</div>
+          </div>
+          <div class="field">
+            <label for="answerB"><span class="pill pill-b">B</span> Answer B</label>
+            <textarea id="answerB" rows="9" placeholder="Second model's answer"></textarea>
+            <div class="hint" id="countB">0 words</div>
+          </div>
+        </div>
+        <details class="field">
+          <summary>Reviewer notes or reference answer <span class="muted small">(optional)</span></summary>
+          <textarea id="notes" rows="3" placeholder="Facts the answers must get right, a reference answer, or project-specific guidelines."></textarea>
+        </details>
+
+        <div class="weights">
+          <div class="row">
+            <h3 style="margin:0">Rubric weights</h3>
+            <span class="badge" id="weight-sum">100%</span>
+            <span class="spacer"></span>
+            <button class="btn btn-sm btn-ghost" type="button" id="rubric-btn">View rubric</button>
+            <button class="btn btn-sm btn-ghost" type="button" id="reset-weights">Reset</button>
+          </div>
+          <div class="weight-grid" id="weight-grid"></div>
+        </div>
+
+        <div class="row">
+          <button class="btn btn-primary btn-wide" id="submit-btn" type="submit">Evaluate answers</button>
+          <p id="form-error" class="notice notice-error" hidden role="alert" style="margin:0"></p>
+        </div>
+      </form>
+    </section>
+
+    <section class="card result-card" aria-labelledby="result-title" aria-live="polite">
+      <div class="card-header">
+        <h2 id="result-title">Evaluation</h2>
+        <span id="source-badge" class="badge" hidden></span>
+        <span class="spacer"></span>
+        <div class="row" id="export-current" hidden>
+          <button class="btn btn-sm" type="button" data-export="csv">Export CSV</button>
+          <button class="btn btn-sm" type="button" data-export="json">Export JSON</button>
+        </div>
+      </div>
+      <div id="result-empty" class="empty"><p><strong>No evaluation yet.</strong></p><p class="small">Fill in the prompt and both answers, then press <em>Evaluate answers</em>.</p></div>
+      <div id="result-loading" class="empty" hidden><div class="row" style="justify-content:center"><span class="spinner"></span> Scoring both answers…</div></div>
+      <div id="result" hidden></div>
+    </section>
+
+    <section class="card" aria-labelledby="saved-title">
+      <div class="card-header">
+        <h2 id="saved-title">Saved evaluations</h2>
+        <span class="badge" id="saved-count">0</span>
+        <span class="spacer"></span>
+        <div class="row" id="saved-actions">
+          <button class="btn btn-sm" type="button" id="export-all-csv">Export all CSV</button>
+          <button class="btn btn-sm" type="button" id="export-all-json">Export all JSON</button>
+          <button class="btn btn-sm btn-ghost btn-danger" type="button" id="saved-clear">Clear</button>
+        </div>
+      </div>
+      <div id="saved-empty" class="empty small">Each evaluation is saved here, in this browser only.</div>
+      <ul id="saved-list" class="saved-list"></ul>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container row">
+      <span>AI Answer Evaluator · runs entirely in your browser.</span>
+      <span class="spacer"></span>
+      <a href="https://github.com/jagritsharma05-sudo/ai-answer-evaluator">Source on GitHub</a>
+    </div>
+  </footer>
+
+  <dialog id="rubric-dialog" class="wide-dialog">
+    <h2>Scoring rubric</h2>
+    <p class="small muted">Each answer gets an integer score from 1 to 5 per criterion. The weighted total runs from 20 (all 1s) to 100 (all 5s). Answers within 2 points are a tie.</p>
+    <div class="table-wrap"><table class="rubric-table" id="rubric-table"></table></div>
+    <form method="dialog" class="row" style="margin-top:14px"><span class="spacer"></span><button class="btn">Close</button></form>
+  </dialog>
+
+  <dialog id="settings">
+    <form method="dialog" id="settings-form">
+      <h2>Settings</h2>
+      <p class="small muted">Your key is saved in this browser's localStorage and sent only to <code>generativelanguage.googleapis.com</code>. Get a free key from Google AI Studio.</p>
+      <div class="field">
+        <label for="api-key">Gemini API key</label>
+        <div class="row nowrap">
+          <input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your key">
+          <button class="btn btn-sm" id="reveal-key" type="button">Show</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="model">Model</label>
+        <input id="model" type="text" spellcheck="false" placeholder="gemini-2.5-flash">
+      </div>
+      <div class="row">
+        <button class="btn btn-ghost btn-danger" id="forget-key" type="button">Forget key</button>
+        <span class="spacer"></span>
+        <button class="btn" value="cancel" type="submit" formnovalidate>Cancel</button>
+        <button class="btn btn-primary" value="save" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
